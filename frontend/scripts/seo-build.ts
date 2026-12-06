@@ -40,9 +40,18 @@ export function seoBuild(mode: string): Plugin {
     },
     async closeBundle() {
       const version = (await readFile(resolve(root, '../VERSION'), 'utf8')).trim()
-      const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+      const envSha = (process.env.GIT_SHA || process.env.VITE_GIT_COMMIT || '').trim()
+      let sha = envSha && envSha !== 'unknown' ? envSha.slice(0, 7) : ''
+      if (!sha) {
+        try {
+          sha = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim().slice(0, 7) || 'unknown'
+        } catch {
+          sha = 'unknown'
+        }
+      }
+      const fecha = (process.env.BUILD_DATE || process.env.BUILD_TIME || '').trim() || new Date().toISOString()
       await Promise.all([
-        writeFile(resolve(outDir, 'version.json'), JSON.stringify({ version, commit, builtAt: new Date().toISOString() }) + '\n'),
+        writeFile(resolve(outDir, 'version.json'), JSON.stringify({ version, sha, fecha, commit: sha, builtAt: fecha }) + '\n'),
         writeFile(resolve(outDir, 'robots.txt'), robotsText(mode !== 'pro' && mode !== 'production')),
         generateSitemap().then(xml => writeFile(resolve(outDir, 'sitemap.xml'), xml)),
       ])

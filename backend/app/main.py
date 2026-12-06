@@ -25,7 +25,10 @@ import asyncio
 import os
 import re
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
+
+_STARTUP_ISO = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 from app.db.migrations import run_migrations
 from app.services.order_expiration import pending_order_expiration_loop
 import app.models  # noqa: F401
@@ -144,16 +147,19 @@ def version_json():
     for candidate in (root / "VERSION", root / "pyproject.toml"):
         if candidate.is_file():
             text = candidate.read_text(encoding="utf-8")
-            match = re.search(r"(?m)^version\s*=\s*[\"']([^\"']+)", text) if candidate.suffix == ".toml" else re.search(r"\S+", text)
+            match = re.search(r"(?m)^version\s*=\s*[\"']([^\"']+)", text) if candidate.suffix == ".toml" else re.search(r"(\S+)", text)
             if match:
                 version = match.group(1)
                 break
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
         version = "1.0.0"
-    sha = os.environ.get("GIT_SHA", "")
-    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+    raw_sha = (os.environ.get("GIT_SHA") or os.environ.get("VITE_GIT_COMMIT") or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", raw_sha):
+        sha = raw_sha[:7]
+    else:
         try:
-            sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL).strip()
+            sha = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL).strip()[:7] or "unknown"
         except (OSError, subprocess.CalledProcessError):
             sha = "unknown"
-    return {"version": version, "sha": sha[:7]}
+    fecha = (os.environ.get("BUILD_DATE") or os.environ.get("BUILD_TIME") or "").strip() or _STARTUP_ISO
+    return {"version": version, "sha": sha, "fecha": fecha, "commit": sha, "builtAt": fecha}

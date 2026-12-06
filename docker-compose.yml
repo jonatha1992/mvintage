@@ -5,6 +5,7 @@ services:
       context: ./backend
       args:
         GIT_SHA: ${GIT_SHA:-unknown}
+        BUILD_DATE: ${BUILD_DATE:-}
     ports:
       - "8000:8000"
     volumes:
