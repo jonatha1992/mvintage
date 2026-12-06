@@ -19,9 +19,13 @@ COPY . .
 RUN rm -f firebase_service_account.json  # Remove if accidentally copied
 
 # Set environment variables for Railway
+ARG GIT_SHA=unknown
+ARG BUILD_DATE=
 ENV PYTHONPATH=/app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV GIT_SHA=${GIT_SHA}
+ENV BUILD_DATE=${BUILD_DATE}
 
 # Expose port (Railway uses PORT environment variable)
 EXPOSE $PORT
