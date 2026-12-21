@@ -20,9 +20,13 @@ def get_role_by_name(db: Session, name: str) -> Optional[Role]:
     """Obtener un rol por nombre"""
     return db.exec(select(Role).where(Role.name == name)).first()
 
-def get_all_roles(db: Session) -> List[Role]:
-    """Obtener todos los roles"""
-    return db.exec(select(Role).where(Role.is_active == True)).all()
+def get_all_roles(db: Session, limit: int = 100, offset: int = 0) -> List[Role]:
+    """Obtener todos los roles activos (paginado)."""
+    return list(
+        db.exec(
+            select(Role).where(Role.is_active == True).order_by(Role.id).offset(offset).limit(limit)
+        ).all()
+    )
 
 def update_role(db: Session, role_id: int, role_update: RoleUpdate) -> Optional[Role]:
     """Actualizar un rol"""

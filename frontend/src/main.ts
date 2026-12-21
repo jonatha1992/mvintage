@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import type { PluginOptions, POSITION } from 'vue-toastification'
-import Toast from 'vue-toastification'
+import Toast, { useToast } from 'vue-toastification'
 import 'vue-toastification/dist/index.css'
 import './style.css'
 import './styles/admin-buttons.css'
@@ -57,7 +57,9 @@ if (typeof window !== 'undefined') {
   import('./store/cart').then(({ useCartStore }) => {
     const cartStore = useCartStore()
     cartStore.initializeCart()
-  }).catch(() => {})
+  }).catch(() => {
+    useToast().error('No se pudo inicializar el carrito')
+  })
 }
 
 // Mount app after cart initialization is started

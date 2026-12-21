@@ -1,19 +1,28 @@
 """
 Controladores para gestión de datos maestros: colores, categorías y talles.
 """
+import logging
+from sqlalchemy import and_, exists, or_
 from sqlmodel import Session, select
 from app.models.master_data import Color, Category, Size, ColorCreate, CategoryCreate, SizeCreate
 from app.models.product import Product, ProductVariant
 from typing import List, Optional
 
+logger = logging.getLogger(__name__)
+
 
 # === COLORES ===
-def get_all_colors(db: Session, include_inactive: bool = False) -> List[Color]:
+def get_all_colors(
+    db: Session,
+    include_inactive: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+) -> List[Color]:
     """Obtener todos los colores."""
     query = select(Color)
     if not include_inactive:
         query = query.where(Color.is_active == True)
-    return db.exec(query.order_by(Color.name)).all()
+    return list(db.exec(query.order_by(Color.name).offset(offset).limit(limit)).all())
 
 
 def get_color_by_id(db: Session, color_id: int) -> Optional[Color]:
@@ -54,12 +63,17 @@ def create_colors_bulk(db: Session, colors: List[ColorCreate]) -> List[Color]:
 
 
 # === CATEGORÍAS ===
-def get_all_categories(db: Session, include_inactive: bool = False) -> List[Category]:
+def get_all_categories(
+    db: Session,
+    include_inactive: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+) -> List[Category]:
     """Obtener todas las categorías."""
     query = select(Category)
     if not include_inactive:
         query = query.where(Category.is_active == True)
-    return db.exec(query.order_by(Category.name)).all()
+    return list(db.exec(query.order_by(Category.name).offset(offset).limit(limit)).all())
 
 
 def get_category_by_id(db: Session, category_id: int) -> Optional[Category]:
@@ -99,70 +113,56 @@ def create_categories_bulk(db: Session, categories: List[CategoryCreate]) -> Lis
     return created_categories
 
 
-def get_categories_with_stock(db: Session) -> List[Category]:
+def get_categories_with_stock(
+    db: Session,
+    limit: int = 100,
+    offset: int = 0,
+) -> List[Category]:
     """
     Obtener categorías que tienen productos con stock disponible.
     Solo devuelve categorías que tienen al menos un producto con stock > 0.
     """
     try:
-        # Obtener todas las categorías activas
-        all_categories = db.exec(select(Category).where(Category.is_active == True)).all()
-        
-        # Si no hay categorías, devolver lista vacía
-        if not all_categories:
-            return []
-        
-        # Filtrar categorías que tienen productos con stock
-        categories_with_stock = []
-        
-        for category in all_categories:
-            # Buscar productos de esta categoría
-            products = db.exec(
-                select(Product).where(Product.categoria == category.name)
-            ).all()
-            
-            # Si no hay productos en esta categoría, continuar
-            if not products:
-                continue
-            
-            # Verificar si algún producto tiene stock
-            has_stock = False
-            for product in products:
-                try:
-                    if product.is_unique:
-                        # Para productos únicos, verificar stock directo
-                        if product.stock and product.stock > 0:
-                            has_stock = True
-                            break
-                    else:
-                        # Para productos con variantes, verificar stock en variantes
-                        variants = db.exec(
-                            select(ProductVariant).where(ProductVariant.product_id == product.id)
-                        ).all()
-                        if variants and any(variant.stock > 0 for variant in variants):
-                            has_stock = True
-                            break
-                except Exception:
-                    # Si hay error con un producto específico, continuar con el siguiente
-                    continue
-            
-            if has_stock:
-                categories_with_stock.append(category)
-        
-        return sorted(categories_with_stock, key=lambda c: c.name)
-    
-    except Exception:
-        # En caso de error, devolver lista vacía en lugar de fallar
+        variant_in_stock = exists(
+            select(1).where(
+                ProductVariant.product_id == Product.id,
+                ProductVariant.stock > 0,
+            )
+        )
+        product_in_stock = exists(
+            select(1).where(
+                Product.categoria == Category.name,
+                or_(
+                    and_(Product.is_unique == True, Product.stock > 0),
+                    and_(Product.is_unique == False, variant_in_stock),
+                ),
+            )
+        )
+        query = (
+            select(Category)
+            .where(Category.is_active == True, product_in_stock)
+            .order_by(Category.name)
+            .offset(offset)
+            .limit(limit)
+        )
+        return list(db.exec(query).all())
+    except Exception as exc:
+        logger.warning("Error consultando categorías con stock: %s", exc)
         return []
 
 
 # === TALLES ===
-def get_all_sizes(db: Session, include_inactive: bool = False) -> List[Size]:
+def get_all_sizes(
+    db: Session,
+    include_inactive: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+) -> List[Size]:
     """Obtener todos los talles."""
     query = select(Size)
     if not include_inactive:
         query = query.where(Size.is_active == True)
-    return db.exec(query.order_by(Size.order, Size.name)).all()
+    return list(db.exec(query.order_by(Size.order, Size.name).offset(offset).limit(limit)).all())
 
 
 def get_size_by_id(db: Session, size_id: int) -> Optional[Size]:
