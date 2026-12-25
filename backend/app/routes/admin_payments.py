@@ -6,7 +6,7 @@ y obtener estadísticas del panel admin.
 from typing import List, Optional
 from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlmodel import Session, select, func
+from sqlmodel import Session, col, select, func
 
 from app.db.session import get_session
 from app.core.security import get_current_user, require_admin
@@ -33,7 +33,8 @@ def get_admin_orders(
     payment_status: Optional[str] = Query(None, description="Filtrar por estado de pago"),
     verification_required: Optional[bool] = Query(None, description="Filtrar por verificación requerida"),
     delivery_status: Optional[str] = Query(None, description="Filtrar por estado de entrega"),
-    limit: int = Query(50, description="Cantidad máxima de órdenes"),
+    limit: int = Query(50, ge=1, le=500, description="Cantidad máxima de órdenes"),
+    offset: int = Query(0, ge=0, description="Desplazamiento para paginación"),
     session: Session = Depends(get_session),
     user=Depends(get_current_admin_user)
 ):
@@ -60,14 +61,25 @@ def get_admin_orders(
         if delivery_status and delivery_status != "all":
             query = query.where(Order.delivery_status == delivery_status)
         
-        # Ordenar por fecha de creación (más recientes primero) y limitar
-        orders = session.exec(
-            query.order_by(Order.created_at.desc()).limit(limit)
-        ).all()
-        
-        # Enriquecer con datos del customer
+        orders = list(
+            session.exec(
+                query.order_by(Order.created_at.desc()).offset(offset).limit(limit)
+            ).all()
+        )
+
+        customer_ids = {o.customer_id for o in orders if o.customer_id is not None}
+        customers_by_id = (
+            {
+                c.id: c
+                for c in session.exec(
+                    select(Customer).where(col(Customer.id).in_(customer_ids))
+                ).all()
+            }
+            if customer_ids
+            else {}
+        )
         for order in orders:
-            order.customer = session.get(Customer, order.customer_id)
+            order.customer = customers_by_id.get(order.customer_id)
         
         return orders
         
@@ -297,6 +309,8 @@ def get_payment_stats(
 
 @router.get("/admin/pending-transfers")
 def get_pending_transfers(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
     user=Depends(get_current_admin_user)
 ):
@@ -304,7 +318,9 @@ def get_pending_transfers(
     Obtiene lista de transferencias pendientes de verificación.
     """
     try:
-        pending_transfers = transfer_controller.get_pending_transfers(session)
+        pending_transfers = transfer_controller.get_pending_transfers(
+            session, limit=limit, offset=offset
+        )
         return {
             "transfers": pending_transfers,
             "count": len(pending_transfers)
@@ -320,6 +336,8 @@ def get_pending_transfers(
 
 @router.get("/admin/pending-deliveries")
 def get_pending_deliveries(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
     user=Depends(get_current_admin_user)
 ):
@@ -327,7 +345,9 @@ def get_pending_deliveries(
     Obtiene lista de entregas pendientes de programación.
     """
     try:
-        pending_deliveries = cash_controller.get_pending_deliveries(session)
+        pending_deliveries = cash_controller.get_pending_deliveries(
+            session, limit=limit, offset=offset
+        )
         return {
             "deliveries": pending_deliveries,
             "count": len(pending_deliveries)

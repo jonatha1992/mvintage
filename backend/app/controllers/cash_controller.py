@@ -8,7 +8,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from fastapi import HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models.order import Order
 from app.models.customer import Customer
@@ -20,22 +20,25 @@ logger = logging.getLogger(__name__)
 class CashController:
     """Controlador para manejar pagos en efectivo contra entrega"""
     
-    def get_delivery_zones(self, session: Session) -> Dict[str, Any]:
+    def get_delivery_zones(
+        self,
+        session: Session,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Dict[str, Any]:
         """
         Obtiene configuración de zonas de entrega desde PaymentConfig.
-        
-        Args:
-            session: Sesión de base de datos
-            
-        Returns:
-            Dict con configuración de zonas de entrega
         """
         try:
             configs = session.exec(
-                select(PaymentConfig).where(
+                select(PaymentConfig)
+                .where(
                     PaymentConfig.config_type == "delivery_zones",
-                    PaymentConfig.is_active == True
+                    PaymentConfig.is_active == True,
                 )
+                .order_by(PaymentConfig.id)
+                .offset(offset)
+                .limit(limit)
             ).all()
             
             zones = {}
@@ -282,28 +285,43 @@ class CashController:
                 detail="Error marcando como entregada"
             )
     
-    def get_pending_deliveries(self, session: Session) -> list:
+    def get_pending_deliveries(
+        self,
+        session: Session,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list:
         """
-        Obtiene lista de entregas pendientes de programación.
-        
-        Args:
-            session: Sesión de base de datos
-            
-        Returns:
-            Lista de órdenes pendientes de programar entrega
+        Obtiene lista de entregas pendientes de programación (paginada, sin N+1).
         """
         try:
-            pending_orders = session.exec(
-                select(Order).where(
-                    Order.payment_method == "cash",
-                    Order.delivery_status == "pending"
-                ).order_by(Order.created_at.desc())
-            ).all()
-            
-            # Incluir datos del customer
+            pending_orders = list(
+                session.exec(
+                    select(Order)
+                    .where(
+                        Order.payment_method == "cash",
+                        Order.delivery_status == "pending",
+                    )
+                    .order_by(Order.created_at.desc())
+                    .offset(offset)
+                    .limit(limit)
+                ).all()
+            )
+
+            customer_ids = {o.customer_id for o in pending_orders if o.customer_id is not None}
+            customers_by_id = (
+                {
+                    c.id: c
+                    for c in session.exec(
+                        select(Customer).where(col(Customer.id).in_(customer_ids))
+                    ).all()
+                }
+                if customer_ids
+                else {}
+            )
             for order in pending_orders:
-                order.customer = session.get(Customer, order.customer_id)
-            
+                order.customer = customers_by_id.get(order.customer_id)
+
             return pending_orders
             
         except Exception as e:

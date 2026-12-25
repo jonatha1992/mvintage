@@ -8,7 +8,7 @@ import logging
 from datetime import datetime
 from typing import Dict, Any, Optional
 from fastapi import HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models.order import Order
 from app.models.order_item import OrderItem
@@ -225,29 +225,44 @@ class TransferController:
                 detail="Error verificando transferencia"
             )
     
-    def get_pending_transfers(self, session: Session) -> list:
+    def get_pending_transfers(
+        self,
+        session: Session,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list:
         """
-        Obtiene lista de transferencias pendientes de verificación.
-        
-        Args:
-            session: Sesión de base de datos
-            
-        Returns:
-            Lista de órdenes pendientes de verificación
+        Obtiene lista de transferencias pendientes de verificación (paginada, sin N+1).
         """
         try:
-            pending_orders = session.exec(
-                select(Order).where(
-                    Order.payment_method.in_(("transfer", "bank_transfer")),
-                    Order.verification_required == True,
-                    Order.verified_by_admin.is_(None)
-                ).order_by(Order.created_at.desc())
-            ).all()
-            
-            # Incluir datos del customer
+            pending_orders = list(
+                session.exec(
+                    select(Order)
+                    .where(
+                        Order.payment_method.in_(("transfer", "bank_transfer")),
+                        Order.verification_required == True,
+                        Order.verified_by_admin.is_(None),
+                    )
+                    .order_by(Order.created_at.desc())
+                    .offset(offset)
+                    .limit(limit)
+                ).all()
+            )
+
+            customer_ids = {o.customer_id for o in pending_orders if o.customer_id is not None}
+            customers_by_id = (
+                {
+                    c.id: c
+                    for c in session.exec(
+                        select(Customer).where(col(Customer.id).in_(customer_ids))
+                    ).all()
+                }
+                if customer_ids
+                else {}
+            )
             for order in pending_orders:
-                order.customer = session.get(Customer, order.customer_id)
-            
+                order.customer = customers_by_id.get(order.customer_id)
+
             return pending_orders
             
         except Exception as e:

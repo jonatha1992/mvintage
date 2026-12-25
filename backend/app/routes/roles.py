@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session
 
 from app.db.session import get_session
@@ -35,11 +35,13 @@ async def create_new_role(
 
 @router.get("/", response_model=List[RoleRead])
 async def list_roles(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_session),
     current_user: User = Depends(require_admin())
 ):
     """Listar todos los roles (solo admin)"""
-    return get_all_roles(db)
+    return get_all_roles(db, limit=limit, offset=offset)
 
 @router.get("/{role_id}", response_model=RoleRead)
 async def get_role(

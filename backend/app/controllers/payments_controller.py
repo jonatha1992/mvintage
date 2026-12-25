@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
 from app.core.config import settings
@@ -60,17 +61,18 @@ class PaymentsController:
 
     def _recalculate_order_total(self, order: Order, session: Session) -> tuple[float, List[Product]]:
         order_items = session.exec(
-            select(OrderItem).where(OrderItem.order_id == order.id)
+            select(OrderItem)
+            .options(selectinload(OrderItem.product))
+            .where(OrderItem.order_id == order.id)
+            .limit(500)
         ).all()
         if not order_items:
             raise HTTPException(status_code=400, detail="La orden no tiene ítems para cobrar")
 
         total = round(sum(float(item.price) * item.quantity for item in order_items), 2)
-        products: List[Product] = []
-        for item in order_items:
-            product = session.get(Product, item.product_id)
-            if product is not None:
-                products.append(product)
+        products: List[Product] = [
+            item.product for item in order_items if item.product is not None
+        ]
 
         if total <= 0:
             raise HTTPException(status_code=400, detail="El total de la orden debe ser mayor a 0")
@@ -112,6 +114,7 @@ class PaymentsController:
             .outerjoin(ProductVariant, OrderItem.variant_id == ProductVariant.id)
             .where(OrderItem.order_id == order.id)
             .order_by(OrderItem.id)
+            .limit(500)
         ).all()
         description = ", ".join(
             f"{product.name} ({(variant.talle if variant else product.talle) or 'Único'}, "
